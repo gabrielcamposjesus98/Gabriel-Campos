@@ -984,7 +984,7 @@ function abrirForm(item,mes){
       <div class="field"><label for="f-forma">Forma de pagamento</label><select id="f-forma">${fOpts}</select></div>
       <div class="field"><label for="f-mes">Mês da fatura / pagamento</label><select id="f-mes">${mOpts}</select><span class="hint" id="f-mes-hint"></span></div>
       <div class="field"><label for="f-parc">Parcela</label><input id="f-parc" value="${esc(it.parcela||"")}" placeholder="Ex.: 3/10"></div>
-      ${novo?`<div class="box full" id="f-extra"></div>`:""}
+      ${novo?`<div class="box full" id="f-extra"></div>`:parcelaBoxHTML(it)}
     </div>
     <div class="actions">${novo?"":`<button class="btn danger left" id="f-del">Excluir</button>`}<button class="btn" id="f-cancel">Cancelar</button><button class="btn primary" id="f-save">Salvar</button></div>
   </div></div>`;
@@ -1028,7 +1028,7 @@ async function salvarForm(){
   const btn=g("f-save");btn.disabled=true;btn.textContent="Salvando…";
   try{
     if(!M.novo){
-      const id=M.orig.id;const it={...base,id};
+      const id=M.orig.id;const it={...base,id};if(M.orig.gid)it.gid=M.orig.gid;
       if(mes===M.origMes)await mutarMes(mes,d=>{const i=d.itens.findIndex(x=>x.id===id);if(i>=0)d.itens[i]=it;else d.itens.push(it);});
       else{await mutarMes(M.origMes,d=>{d.itens=d.itens.filter(x=>x.id!==id);});await mutarMes(mes,d=>{d.itens.push(it);});}
       toast("Lançamento atualizado");
@@ -1037,7 +1037,7 @@ async function salvarForm(){
       if(xp&&xp.checked){
         const n=parseInt(g("x-n").value,10),k0=parseInt(g("x-k").value,10)||1;
         if(!(n>=2&&n<=120)||k0>n){toast("Informe o nº de parcelas (2 a 120).");btn.disabled=false;btn.textContent="Salvar";return;}
-        for(let k=k0,i=0;k<=n;k++,i++){const it={...base,secao:"parcela",parcela:String(k).padStart(2,"0")+"/"+String(n).padStart(2,"0"),id:uid()};await mutarMes(addM(mes,i),d=>d.itens.push(it));}
+        const grp0=uid();for(let k=k0,i=0;k<=n;k++,i++){const it={...base,secao:"parcela",parcela:String(k).padStart(2,"0")+"/"+String(n).padStart(2,"0"),id:uid(),gid:grp0};await mutarMes(addM(mes,i),d=>d.itens.push(it));}
         toast(`${n-k0+1} parcelas lançadas até ${mLabel(addM(mes,n-k0))}`);
       }else{
         const rep=g("x-rep")?parseInt(g("x-rep").value,10)||0:0;
@@ -1056,6 +1056,60 @@ async function excluirForm(){
   catch(e){toast("Não foi possível excluir.");b.disabled=false;}
 }
 
+/* ---------- parcelamentos (vínculo/estender/completar) ---------- */
+function pN(it){const p=parseParc(it&&it.parcela);return p&&p.n>=2?p:null;}
+function grupoKey(it){if(it.gid)return "g:"+it.gid;const p=parseParc(it.parcela);return "k:"+norm(it.desc)+"|"+(it.forma||"")+"|"+(p?p.n:0);}
+function irmaosDe(it){const key=grupoKey(it);const out=[];for(const m of Object.keys(S.meses))for(const x of itens(m)){if(!parseParc(x.parcela))continue;if(grupoKey(x)===key)out.push({mes:m,it:x});}return out.sort((a,b)=>(parseParc(a.it.parcela).k)-(parseParc(b.it.parcela).k));}
+function recorrentesDe(it){const key=norm(it.desc)+"|"+(it.forma||"")+"|"+it.secao;const out=[];for(const m of Object.keys(S.meses))for(const x of itens(m)){if(parseParc(x.parcela))continue;if((norm(x.desc)+"|"+(x.forma||"")+"|"+x.secao)===key)out.push({mes:m,it:x});}return out.sort((a,b)=>a.mes<b.mes?-1:1);}
+async function pAplicarTodos(orig){
+  const valor=parseValor((document.getElementById("f-valor")||{}).value);const desc=((document.getElementById("f-desc")||{}).value||"").trim();const cat=(document.getElementById("f-cat")||{}).value;const forma=(document.getElementById("f-forma")||{}).value;
+  const sibs=irmaosDe(orig);const gid=orig.gid||uid();
+  for(const s of sibs){await mutarMes(s.mes,d=>{for(const x of d.itens)if(x.id===s.it.id){if(isFinite(valor))x.valor=valor;if(desc)x.desc=desc;if(cat)x.cat=cat;else delete x.cat;if(forma)x.forma=forma;else delete x.forma;x.gid=gid;}});}
+  toast(`Aplicado a ${sibs.length} parcelas`);
+}
+async function pApagarGrupo(orig){const sibs=irmaosDe(orig);for(const s of sibs){await mutarMes(s.mes,d=>{d.itens=d.itens.filter(x=>x.id!==s.it.id);});}toast(`Parcelamento apagado (${sibs.length} parcelas)`);}
+async function pCompletar(orig,total){
+  const sibs=irmaosDe(orig);if(!sibs.length)return;
+  const gid=orig.gid||uid();
+  const anchor=sibs[sibs.length-1];const aK=parseParc(anchor.it.parcela).k;const aMes=anchor.mes;
+  const base={secao:orig.secao,desc:orig.desc,valor:(+orig.valor||0),cat:orig.cat,forma:orig.forma};
+  const presentes={};for(const s of sibs)presentes[parseParc(s.it.parcela).k]=1;
+  for(const s of sibs){const k=parseParc(s.it.parcela).k;await mutarMes(s.mes,d=>{for(const x of d.itens)if(x.id===s.it.id){x.parcela=String(k).padStart(2,"0")+"/"+String(total).padStart(2,"0");x.gid=gid;}});}
+  let criadas=0;
+  for(let k=1;k<=total;k++){if(presentes[k])continue;const mes=addM(aMes,k-aK);const it={...base,parcela:String(k).padStart(2,"0")+"/"+String(total).padStart(2,"0"),id:uid(),gid:gid};await mutarMes(mes,d=>d.itens.push(it));criadas++;}
+  toast(criadas?`${criadas} parcelas criadas`:"Nada a completar");
+}
+async function pRepetir(orig,x){
+  const rec=recorrentesDe(orig);const last=rec.length?rec[rec.length-1]:{mes:(M&&M.origMes)||S.mes,it:orig};
+  const base={secao:orig.secao,desc:orig.desc,valor:(+orig.valor||0),cat:orig.cat,forma:orig.forma};
+  for(let i=1;i<=x;i++){const m=addM(last.mes,i);const it={...base,id:uid()};await mutarMes(m,d=>d.itens.push(it));}
+  toast(`Lançado em mais ${x} ${x===1?"mês":"meses"}`);
+}
+function parcelaBoxHTML(it){
+  const p=pN(it);
+  if(p){
+    const sibs=irmaosDe(it);const count=sibs.length;const n=p.n;
+    const ks={};for(const s of sibs)ks[parseParc(s.it.parcela).k]=1;let faltam=0;for(let k=1;k<=n;k++)if(!ks[k])faltam++;
+    return `<div class="box full" style="display:block"><div class="eyebrow" style="margin-bottom:8px">Parcelamento · parcela ${p.k} de ${n} · ${count} lançada${count===1?"":"s"}</div>`
+      +(count>1?`<button type="button" class="btn sm" data-p-aplicar="1" style="margin:0 6px 8px 0">Aplicar estes dados às ${n} parcelas</button>`:"")
+      +(faltam>0?`<button type="button" class="btn sm" data-p-completar="1" style="margin:0 6px 8px 0">Completar ${faltam} que falta${faltam===1?"":"m"}</button>`:"")
+      +`<div style="display:flex;gap:6px;align-items:center;margin:4px 0 8px"><input id="p-add" inputmode="numeric" placeholder="+ nº" style="width:72px;border:1px solid var(--line);border-radius:8px;padding:6px 8px;background:var(--surface)"><button type="button" class="btn sm" data-p-add="1">Adicionar mais parcelas</button></div>`
+      +`<button type="button" class="btn sm danger" data-p-delgrupo="1">Apagar o parcelamento todo (${count})</button></div>`;
+  }
+  if(it.secao==="fixo"||it.secao==="divida"){
+    return `<div class="box full" style="display:block"><div class="eyebrow" style="margin-bottom:8px">Conta recorrente</div><div style="display:flex;gap:6px;align-items:center"><input id="p-rep" inputmode="numeric" value="12" style="width:72px;border:1px solid var(--line);border-radius:8px;padding:6px 8px;background:var(--surface)"><button type="button" class="btn sm" data-p-rep="1">Repetir nos próximos meses</button></div></div>`;
+  }
+  return "";
+}
+document.addEventListener("click",e=>{
+  const t=e.target.closest("button");if(!t||!M||M.novo)return;
+  const orig=M.orig;if(!orig)return;
+  if(t.dataset.pAplicar){t.disabled=true;pAplicarTodos(orig).then(()=>fecharForm()).catch(()=>{toast("Não foi possível aplicar.");t.disabled=false;});return;}
+  if(t.dataset.pCompletar){const p=pN(orig);if(!p)return;t.disabled=true;pCompletar(orig,p.n).then(()=>fecharForm()).catch(()=>{toast("Não foi possível completar.");t.disabled=false;});return;}
+  if(t.dataset.pAdd){const p=pN(orig);if(!p)return;const x=parseInt((document.getElementById("p-add")||{}).value,10);if(!(x>=1&&x<=600)){toast("Quantas parcelas somar? (1 a 600)");return;}t.disabled=true;pCompletar(orig,p.n+x).then(()=>fecharForm()).catch(()=>{toast("Não foi possível adicionar.");t.disabled=false;});return;}
+  if(t.dataset.pDelgrupo){if(!t.dataset.armed){t.dataset.armed="1";t.textContent="Toque de novo para apagar tudo";return;}t.disabled=true;pApagarGrupo(orig).then(()=>fecharForm()).catch(()=>{toast("Não foi possível apagar.");t.disabled=false;});return;}
+  if(t.dataset.pRep){const x=parseInt((document.getElementById("p-rep")||{}).value,10);if(!(x>=1&&x<=120)){toast("Quantos meses repetir? (1 a 120)");return;}t.disabled=true;pRepetir(orig,x).then(()=>fecharForm()).catch(()=>{toast("Não foi possível repetir.");t.disabled=false;});return;}
+});
 /* ---------- categorias (gerenciar) ---------- */
 function cats(){return (S.config&&Array.isArray(S.config.categorias)&&S.config.categorias.length)?S.config.categorias:CATS;}
 let CM=null;
