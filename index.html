@@ -222,7 +222,7 @@ const SEED = {"2026-07":{"mes":"2026-07","itens":[{"secao":"receita","desc":"Sal
 (function(){
 "use strict";
 const SECOES={receita:{nome:"Receitas",curto:"Receita",cor:"var(--s-receita)"},fixo:{nome:"Gastos fixos",curto:"Fixo",cor:"var(--s-fixo)"},divida:{nome:"Endividamentos",curto:"Dívida",cor:"var(--s-divida)"},parcela:{nome:"Parcelas",curto:"Parcela",cor:"var(--s-parcela)"},variavel:{nome:"Gastos do mês",curto:"Gasto do mês",cor:"var(--s-variavel)"}};
-const ORDEM=["receita","fixo","divida","parcela","variavel"];
+const ORDEM=["receita","fixo","variavel","parcela","divida"];
 const SAIDAS=["fixo","divida","parcela","variavel"];
 const CATS=["Mercado","Combustível","Lazer & Bar","Restaurante","Farmácia & Saúde","Beleza & Cuidados","Vestuário","Transporte","Educação","Assinaturas","Presentes","Viagem","Eletrônicos","Compras","Moradia","Serviços","Veículo","Outros"];
 const FORMAS=["C6 Bank - Gabriel","C6 Bank - Isabela","Santander","Nubank","Débito","Pix","Dinheiro","Boleto"];
@@ -846,7 +846,7 @@ function vRelatorios(){
     svg+=`<rect x="${x}" y="${Math.min(y0,y1)}" width="${w}" height="${Math.max(1,Math.abs(y1-y0))}" rx="3" fill="${p.saldo>=0?"var(--pos)":"var(--neg)"}" fill-opacity="${est?0.45:0.9}" ${ms[i]===cur?'stroke="var(--ink)" stroke-width="1.5"':""}><title>${mLabel(ms[i])}: ${R(p.saldo)}${est?" (com estimativa)":""}</title></rect>
     <text x="${x+w/2}" y="${H-10}" text-anchor="middle"${ms[i]===cur?' style="font-weight:700;fill:var(--ink)"':""}>${MESES[+ms[i].slice(5)-1]}${ms[i].slice(5)==="01"?" "+ms[i].slice(2,4):""}</text>`;});
   svg+="</svg>";
-  const linhas=[["Receitas","receita"],["Gastos fixos","fixo"],["Endividamentos","divida"],["Parcelas","parcela"],["Gastos do mês","variavel"]];
+  const linhas=[["Receitas","receita"],["Gastos fixos","fixo"],["Gastos do mês","variavel"],["Parcelas","parcela"],["Endividamentos","divida"]];
   const th=ms.map(m=>`<th class="${m===cur?"cur":""}">${mLabel(m)}</th>`).join("");
   const tbl1=`<div class="tbl-wrap"><table><thead><tr><th>Resumo</th>${th}</tr></thead><tbody>
     ${linhas.map(([n,k])=>`<tr><td>${n}</td>${P.map((p,i)=>`<td class="num ${(k==="receita"&&p.est.receita)||(k==="variavel"&&p.est.variavel)||(k==="fixo"&&p.est.fixo)?"est":""} ${ms[i]===cur?"cur":""}">${p[k]?R(p[k]):"–"}</td>`).join("")}</tr>`).join("")}
@@ -969,7 +969,7 @@ function abrirForm(item,mes){
   M={novo,orig:item?{...item}:null,origMes:mes||S.mes,secao:item?item.secao:"variavel",mesManual:!novo,confirmDel:false};
   const it=item||{data:hojeD()};
   const d=it.data||"";
-  const catOpts=`<option value="">(sem categoria)</option>`+[...new Set([...CATS,it.cat].filter(Boolean))].map(c=>`<option${c===it.cat?" selected":""}>${esc(c)}</option>`).join("");
+  const catOpts=`<option value="">(sem categoria)</option>`+[...new Set([...cats(),it.cat].filter(Boolean))].map(c=>`<option${c===it.cat?" selected":""}>${esc(c)}</option>`).join("");
   const fOpts=`<option value="">(não informado)</option>`+[...new Set([...FORMAS,...S.config.cartoes.map(c=>c.nome),it.forma].filter(Boolean))].map(c=>`<option${c===it.forma?" selected":""}>${esc(c)}</option>`).join("");
   const ms=listaMeses();const mm=mes||S.mes;if(!ms.includes(mm))ms.push(mm);
   const mOpts=ms.sort().map(x=>`<option value="${x}"${x===mm?" selected":""}>${mLabel(x)}</option>`).join("");
@@ -980,7 +980,7 @@ function abrirForm(item,mes){
       <div class="field full"><label for="f-desc">Descrição</label><input id="f-desc" value="${esc(it.desc||"")}" placeholder="Ex.: Mercado Pague Menos" autocomplete="off"></div>
       <div class="field"><label for="f-valor">Valor (R$)</label><input id="f-valor" data-money inputmode="decimal" value="${fmtIn(it.valor)}" placeholder="0,00"></div>
       <div class="field"><label for="f-data">Data da compra</label><input id="f-data" type="date" value="${esc(d)}"></div>
-      <div class="field"><label for="f-cat">Categoria</label><select id="f-cat">${catOpts}</select></div>
+      <div class="field"><label for="f-cat">Categoria</label><select id="f-cat">${catOpts}</select><button type="button" class="btn sm" id="f-cat-manage" style="margin-top:6px;width:fit-content">Gerenciar categorias</button></div>
       <div class="field"><label for="f-forma">Forma de pagamento</label><select id="f-forma">${fOpts}</select></div>
       <div class="field"><label for="f-mes">Mês da fatura / pagamento</label><select id="f-mes">${mOpts}</select><span class="hint" id="f-mes-hint"></span></div>
       <div class="field"><label for="f-parc">Parcela</label><input id="f-parc" value="${esc(it.parcela||"")}" placeholder="Ex.: 3/10"></div>
@@ -1056,6 +1056,42 @@ async function excluirForm(){
   catch(e){toast("Não foi possível excluir.");b.disabled=false;}
 }
 
+/* ---------- categorias (gerenciar) ---------- */
+function cats(){return (S.config&&Array.isArray(S.config.categorias)&&S.config.categorias.length)?S.config.categorias:CATS;}
+let CM=null;
+function contarCat(nome){let n=0;for(const k of Object.keys(S.meses))for(const it of itens(k))if((it.cat||"")===nome)n++;return n;}
+async function salvarCats(lista){S.config={...S.config,categorias:lista};await salvarConfig(S.config);}
+async function reatribuirCat(de,para){for(const k of Object.keys(S.meses)){if(!itens(k).some(it=>(it.cat||"")===de))continue;await mutarMes(k,d=>{for(const it of d.itens)if((it.cat||"")===de){if(para)it.cat=para;else delete it.cat;}});}}
+function refrescarDropdownCat(){const sel=document.getElementById("f-cat");if(!sel)return;const cur=sel.value;sel.innerHTML=`<option value="">(sem categoria)</option>`+[...new Set([...cats(),cur].filter(Boolean))].map(c=>`<option${c===cur?" selected":""}>${esc(c)}</option>`).join("");}
+function abrirCategorias(){CM={ren:null,del:null};renderCategorias();}
+function fecharCategorias(){const ov=document.getElementById("cat-ov");if(ov)ov.remove();CM=null;refrescarDropdownCat();}
+function renderCategorias(){
+  let root=document.getElementById("cat-ov");
+  if(!root){root=document.createElement("div");root.className="ov";root.id="cat-ov";document.body.appendChild(root);}
+  const lista=cats();
+  const linha=c=>{
+    const n=contarCat(c);
+    if(CM.ren===c){return `<div class="kv" style="align-items:center;gap:8px"><input id="cat-ren-input" value="${esc(c)}" autocomplete="off" style="flex:1;min-width:0;border:1px solid var(--line);border-radius:8px;padding:6px 8px;background:var(--surface)"><span style="display:flex;gap:6px"><button class="btn sm primary" data-cat-rensave="${esc(c)}">Salvar</button><button class="btn sm" data-cat-cancel="1">Cancelar</button></span></div>`;}
+    if(CM.del===c){const outras=lista.filter(x=>x!==c);const opts=`<option value="">(sem categoria)</option>`+outras.map(o=>`<option>${esc(o)}</option>`).join("");return `<div style="border:1px dashed var(--line);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:8px"><div><b>${esc(c)}</b> tem ${n} lançamento${n===1?"":"s"}. Mover para:</div><select id="cat-del-sel" style="border:1px solid var(--line);border-radius:8px;padding:8px;background:var(--surface)">${opts}</select><div style="display:flex;gap:6px;justify-content:flex-end"><button class="btn sm" data-cat-cancel="1">Cancelar</button><button class="btn sm danger" data-cat-delconfirm="${esc(c)}">Mover e excluir</button></div></div>`;}
+    return `<div class="kv" style="align-items:center"><span>${esc(c)} <span class="muted" style="font-size:12px">(${n})</span></span><span style="display:flex;gap:6px"><button class="btn sm" data-cat-ren="${esc(c)}">Renomear</button><button class="btn sm danger" data-cat-del="${esc(c)}">Excluir</button></span></div>`;
+  };
+  root.innerHTML=`<div class="modal" role="dialog" aria-modal="true"><h3>Categorias</h3><div class="field"><label for="cat-nova">Nova categoria</label><div style="display:flex;gap:8px"><input id="cat-nova" placeholder="Ex.: Ifood" autocomplete="off" style="flex:1;min-width:0;border:1px solid var(--line);border-radius:10px;padding:9px 10px;background:var(--surface)"><button class="btn primary" data-cat-add="1">Adicionar</button></div></div><div style="display:flex;flex-direction:column;gap:6px;margin-top:12px;max-height:50vh;overflow:auto">${lista.map(linha).join("")}</div><div class="actions"><button class="btn" data-cat-close="1">Fechar</button></div></div>`;
+}
+document.addEventListener("click",e=>{
+  if(e.target.closest("#f-cat-manage")){abrirCategorias();return;}
+  if(!CM)return;
+  if(e.target.id==="cat-ov"){fecharCategorias();return;}
+  const t=e.target.closest("button");
+  if(!t)return;
+  if(t.dataset.catClose){fecharCategorias();return;}
+  if(t.dataset.catCancel){CM.ren=null;CM.del=null;renderCategorias();return;}
+  if(t.dataset.catAdd){const inp=document.getElementById("cat-nova");const nome=(inp?inp.value:"").trim();if(!nome){toast("Digite o nome da categoria.");return;}if(cats().some(c=>norm(c)===norm(nome))){toast("Essa categoria já existe.");return;}t.disabled=true;salvarCats([...cats(),nome]).then(()=>{toast("Categoria criada");renderCategorias();}).catch(()=>{toast("Não foi possível salvar.");t.disabled=false;});return;}
+  if(t.dataset.catRen){CM.ren=t.dataset.catRen;CM.del=null;renderCategorias();setTimeout(()=>{const i=document.getElementById("cat-ren-input");if(i){i.focus();i.select();}},20);return;}
+  if(t.dataset.catRensave){const de=t.dataset.catRensave;const inp=document.getElementById("cat-ren-input");const novo=(inp?inp.value:"").trim();if(!novo){toast("Digite o novo nome.");return;}if(norm(novo)===norm(de)){CM.ren=null;renderCategorias();return;}if(cats().some(c=>norm(c)===norm(novo))){toast("Já existe uma categoria com esse nome.");return;}t.disabled=true;const lista=cats().map(c=>c===de?novo:c);reatribuirCat(de,novo).then(()=>salvarCats(lista)).then(()=>{toast("Categoria renomeada");CM.ren=null;renderCategorias();refrescarDropdownCat();}).catch(()=>{toast("Não foi possível renomear.");t.disabled=false;});return;}
+  if(t.dataset.catDel){const c=t.dataset.catDel;const n=contarCat(c);if(n===0){t.disabled=true;salvarCats(cats().filter(x=>x!==c)).then(()=>{toast("Categoria excluída");renderCategorias();refrescarDropdownCat();}).catch(()=>{toast("Não foi possível excluir.");t.disabled=false;});return;}if(cats().filter(x=>x!==c).length===0){toast("Crie outra categoria antes de excluir esta.");return;}CM.del=c;CM.ren=null;renderCategorias();return;}
+  if(t.dataset.catDelconfirm){const c=t.dataset.catDelconfirm;const sel=document.getElementById("cat-del-sel");const para=sel?sel.value:"";t.disabled=true;reatribuirCat(c,para).then(()=>salvarCats(cats().filter(x=>x!==c))).then(()=>{toast("Categoria excluída");CM.del=null;renderCategorias();refrescarDropdownCat();}).catch(()=>{toast("Não foi possível excluir.");t.disabled=false;});return;}
+});
+document.addEventListener("keydown",e=>{if(!CM)return;if(e.key==="Escape"){e.stopImmediatePropagation();fecharCategorias();return;}if(e.key==="Enter"){e.stopImmediatePropagation();e.preventDefault();if(e.target.id==="cat-nova"){const b=document.querySelector("[data-cat-add]");if(b)b.click();}else if(e.target.id==="cat-ren-input"){const b=document.querySelector("[data-cat-rensave]");if(b)b.click();}}},true);
 /* ---------- events ---------- */
 document.addEventListener("click",e=>{
   const t=e.target.closest("button,[data-action]");if(!t)return;
