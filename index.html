@@ -1058,6 +1058,7 @@ async function excluirForm(){
 
 /* ---------- parcelamentos (vínculo/estender/completar) ---------- */
 function pN(it){const p=parseParc(it&&it.parcela);return p&&p.n>=2?p:null;}
+function limpar(o){for(const k in o)if(o[k]===undefined)delete o[k];return o;}
 function grupoKey(it){if(it.gid)return "g:"+it.gid;const p=parseParc(it.parcela);return "k:"+norm(it.desc)+"|"+(it.forma||"")+"|"+(p?p.n:0);}
 function irmaosDe(it){const key=grupoKey(it);const out=[];for(const m of Object.keys(S.meses))for(const x of itens(m)){if(!parseParc(x.parcela))continue;if(grupoKey(x)===key)out.push({mes:m,it:x});}return out.sort((a,b)=>(parseParc(a.it.parcela).k)-(parseParc(b.it.parcela).k));}
 function recorrentesDe(it){const key=norm(it.desc)+"|"+(it.forma||"")+"|"+it.secao;const out=[];for(const m of Object.keys(S.meses))for(const x of itens(m)){if(parseParc(x.parcela))continue;if((norm(x.desc)+"|"+(x.forma||"")+"|"+x.secao)===key)out.push({mes:m,it:x});}return out.sort((a,b)=>a.mes<b.mes?-1:1);}
@@ -1072,7 +1073,7 @@ async function pCompletar(orig,total){
   const sibs=irmaosDe(orig);if(!sibs.length)return;
   const gid=orig.gid||uid();
   const anchor=sibs[sibs.length-1];const aK=parseParc(anchor.it.parcela).k;const aMes=anchor.mes;
-  const base={secao:orig.secao,desc:orig.desc,valor:(+orig.valor||0),cat:orig.cat,forma:orig.forma};
+  const base=limpar({secao:orig.secao,desc:orig.desc,valor:(+orig.valor||0),cat:orig.cat,forma:orig.forma});
   const presentes={};for(const s of sibs)presentes[parseParc(s.it.parcela).k]=1;
   for(const s of sibs){const k=parseParc(s.it.parcela).k;await mutarMes(s.mes,d=>{for(const x of d.itens)if(x.id===s.it.id){x.parcela=String(k).padStart(2,"0")+"/"+String(total).padStart(2,"0");x.gid=gid;}});}
   let criadas=0;
@@ -1081,7 +1082,7 @@ async function pCompletar(orig,total){
 }
 async function pRepetir(orig,x){
   const rec=recorrentesDe(orig);const last=rec.length?rec[rec.length-1]:{mes:(M&&M.origMes)||S.mes,it:orig};
-  const base={secao:orig.secao,desc:orig.desc,valor:(+orig.valor||0),cat:orig.cat,forma:orig.forma};
+  const base=limpar({secao:orig.secao,desc:orig.desc,valor:(+orig.valor||0),cat:orig.cat,forma:orig.forma});
   for(let i=1;i<=x;i++){const m=addM(last.mes,i);const it={...base,id:uid()};await mutarMes(m,d=>d.itens.push(it));}
   toast(`Lançado em mais ${x} ${x===1?"mês":"meses"}`);
 }
