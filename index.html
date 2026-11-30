@@ -1080,6 +1080,20 @@ async function pCompletar(orig,total){
   for(let k=1;k<=total;k++){if(presentes[k])continue;const mes=addM(aMes,k-aK);const it={...base,parcela:String(k).padStart(2,"0")+"/"+String(total).padStart(2,"0"),id:uid(),gid:gid};await mutarMes(mes,d=>d.itens.push(it));criadas++;}
   toast(criadas?`${criadas} parcelas criadas`:"Nada a completar");
 }
+async function pAjustarTotal(orig,total){
+  const sibs=irmaosDe(orig);if(!sibs.length)return {criadas:0,removidas:0};
+  const gid=orig.gid||uid();
+  const anchor=sibs[sibs.length-1];const aK=parseParc(anchor.it.parcela).k;const aMes=anchor.mes;
+  const base=limpar({secao:orig.secao,desc:orig.desc,valor:(+orig.valor||0),cat:orig.cat,forma:orig.forma});
+  const present={};let removidas=0;
+  for(const s of sibs){const k=parseParc(s.it.parcela).k;
+    if(k>total){await mutarMes(s.mes,d=>{d.itens=d.itens.filter(x=>x.id!==s.it.id);});removidas++;}
+    else{present[k]=1;await mutarMes(s.mes,d=>{for(const x of d.itens)if(x.id===s.it.id){x.parcela=String(k).padStart(2,"0")+"/"+String(total).padStart(2,"0");x.gid=gid;}});}
+  }
+  let criadas=0;
+  for(let k=1;k<=total;k++){if(present[k])continue;const mes=addM(aMes,k-aK);const it={...base,parcela:String(k).padStart(2,"0")+"/"+String(total).padStart(2,"0"),id:uid(),gid:gid};await mutarMes(mes,d=>d.itens.push(it));criadas++;}
+  return {criadas,removidas};
+}
 async function pRepetir(orig,x){
   const rec=recorrentesDe(orig);const last=rec.length?rec[rec.length-1]:{mes:(M&&M.origMes)||S.mes,it:orig};
   const base=limpar({secao:orig.secao,desc:orig.desc,valor:(+orig.valor||0),cat:orig.cat,forma:orig.forma});
@@ -1091,10 +1105,10 @@ function parcelaBoxHTML(it){
   if(p){
     const sibs=irmaosDe(it);const count=sibs.length;const n=p.n;
     const ks={};for(const s of sibs)ks[parseParc(s.it.parcela).k]=1;let faltam=0;for(let k=1;k<=n;k++)if(!ks[k])faltam++;
-    return `<div class="box full" style="display:block"><div class="eyebrow" style="margin-bottom:8px">Parcelamento · parcela ${p.k} de ${n} · ${count} lançada${count===1?"":"s"}</div>`
-      +(count>1?`<button type="button" class="btn sm" data-p-aplicar="1" style="margin:0 6px 8px 0">Aplicar estes dados às ${n} parcelas</button>`:"")
-      +(faltam>0?`<button type="button" class="btn sm" data-p-completar="1" style="margin:0 6px 8px 0">Completar ${faltam} que falta${faltam===1?"":"m"}</button>`:"")
-      +`<div style="display:flex;gap:6px;align-items:center;margin:4px 0 8px"><input id="p-add" inputmode="numeric" placeholder="+ nº" style="width:72px;border:1px solid var(--line);border-radius:8px;padding:6px 8px;background:var(--surface)"><button type="button" class="btn sm" data-p-add="1">Adicionar mais parcelas</button></div>`
+    return `<div class="box full" style="display:block"><div class="eyebrow" style="margin-bottom:8px">Parcelamento · parcela ${p.k} de ${n} · ${count} lançada${count===1?"":"s"}${faltam>0?` · faltam ${faltam}`:""}</div>`
+      +(count>1?`<button type="button" class="btn sm" data-p-aplicar="1" style="margin:0 6px 10px 0">Aplicar valor e categoria às ${n} parcelas</button>`:"")
+      +`<div style="display:flex;gap:6px;align-items:center;margin:2px 0 4px"><span style="font-size:13px">Nº total de parcelas:</span><input id="p-total" inputmode="numeric" value="${n}" style="width:64px;border:1px solid var(--line);border-radius:8px;padding:6px 8px;background:var(--surface)"><button type="button" class="btn sm" data-p-total="1">Ajustar</button></div>`
+      +`<div class="muted" style="font-size:12px;margin-bottom:10px">Deixe ${n} para só completar o que falta, ou mude o número para aumentar ou reduzir o total.</div>`
       +`<button type="button" class="btn sm danger" data-p-delgrupo="1">Apagar o parcelamento todo (${count})</button></div>`;
   }
   if(it.secao==="fixo"||it.secao==="divida"){
@@ -1105,6 +1119,7 @@ function parcelaBoxHTML(it){
 document.addEventListener("click",e=>{
   const t=e.target.closest("button");if(!t||!M||M.novo)return;
   const orig=M.orig;if(!orig)return;
+  if(t.dataset.pTotal){const p=pN(orig);if(!p)return;const total=parseInt((document.getElementById("p-total")||{}).value,10);if(!(total>=1&&total<=600)){toast("Informe o total de parcelas (1 a 600)");return;}const rem=irmaosDe(orig).filter(s=>parseParc(s.it.parcela).k>total).length;if(rem>0&&!t.dataset.armed){t.dataset.armed="1";t.textContent="Tocar de novo: vai apagar "+rem;return;}t.disabled=true;pAjustarTotal(orig,total).then(r=>{toast("Ajustado para "+total+" parcelas"+((r.criadas||r.removidas)?" (+"+r.criadas+" / -"+r.removidas+")":""));fecharForm();}).catch(()=>{toast("Não foi possível ajustar.");t.disabled=false;});return;}
   if(t.dataset.pAplicar){t.disabled=true;pAplicarTodos(orig).then(()=>fecharForm()).catch(()=>{toast("Não foi possível aplicar.");t.disabled=false;});return;}
   if(t.dataset.pCompletar){const p=pN(orig);if(!p)return;t.disabled=true;pCompletar(orig,p.n).then(()=>fecharForm()).catch(()=>{toast("Não foi possível completar.");t.disabled=false;});return;}
   if(t.dataset.pAdd){const p=pN(orig);if(!p)return;const x=parseInt((document.getElementById("p-add")||{}).value,10);if(!(x>=1&&x<=600)){toast("Quantas parcelas somar? (1 a 600)");return;}t.disabled=true;pCompletar(orig,p.n+x).then(()=>fecharForm()).catch(()=>{toast("Não foi possível adicionar.");t.disabled=false;});return;}
